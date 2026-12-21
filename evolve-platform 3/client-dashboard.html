@@ -169,7 +169,7 @@ async function loadProjects(){
    messageForm.addEventListener('submit',async event=>{event.preventDefault();send.disabled=true;messageStatus.textContent='Sending…';try{const response=await fetch('/api/client/project-collaboration',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({projectId:project.id,message:messageInput.value})});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.message||'Message could not be sent.');messageInput.value='';messageStatus.textContent='Message sent to Evolve.';await renderCollaboration(project.id,collabBody);}catch(error){messageStatus.textContent=error.message;}finally{send.disabled=false;}});
    collaboration.append(messageForm);
    card.append(title,meta,status,notification,objective,ref,details,planning,filesSection,collaboration);target.append(card);
-   renderProjectFiles(project.id,filesList);
+
    renderProjectPlan(project.id,planningBody);renderCollaboration(project.id,collabBody);
   }
  }catch(error){target.textContent=error.message||'Could not load your projects. Refresh to try again.';}
