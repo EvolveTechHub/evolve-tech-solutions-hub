@@ -106,24 +106,26 @@ async function renderCollaboration(projectId,target){
   await fetch('/api/client/project-updates',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'mark_read',projectId})});
  }catch(error){target.textContent=error.message||'Could not load project collaboration.';}
 }
-async function renderProjectFiles(projectId,target){
+async function renderProjectDocuments(projectId,target){
  try{
-  const response=await fetch('/api/client/project-files?projectId='+encodeURIComponent(projectId),{cache:'no-store',credentials:'same-origin'});
-  const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'Project file storage is not ready.');
+  const response=await fetch('/api/client/project-documents?projectId='+encodeURIComponent(projectId),{cache:'no-store',credentials:'same-origin'});
+  const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'Could not load project documents.');
   target.replaceChildren();
-  if(!data.files.length){const empty=document.createElement('p');empty.className='request-meta';empty.textContent='No files have been shared on this project yet.';target.append(empty);}
-  for(const file of data.files){
-   const row=document.createElement('p');row.className='request-meta';
-   const link=document.createElement('a');link.href='/api/project-files/'+encodeURIComponent(file.id);link.textContent=file.original_name+' · version '+file.version+' · '+Math.ceil(file.size_bytes/1024)+' KB';link.style.color='#087f86';row.append(link);target.append(row);
+  if(!data.documents.length){const empty=document.createElement('p');empty.className='request-meta';empty.textContent='No documents have been shared on this project yet.';target.append(empty);return;}
+  const latest=new Map();for(const doc of data.documents){const key=doc.title+'|'+doc.document_type;if(!latest.has(key)||latest.get(key).version<doc.version)latest.set(key,doc);}
+  for(const doc of latest.values()){
+   const card=document.createElement('article');card.style.cssText='border:1px solid #d9e7eb;border-radius:10px;padding:12px;margin:9px 0';
+   const title=document.createElement('strong');title.textContent=doc.title+' · v'+doc.version;
+   const meta=document.createElement('p');meta.className='request-meta';meta.textContent=doc.document_type+' · '+doc.status+' · '+new Date(doc.created_at).toLocaleString();
+   const preview=document.createElement('p');preview.textContent=doc.content.slice(0,220)+(doc.content.length>220?'…':'');
+   const actions=document.createElement('div');actions.className='actions';
+   const download=document.createElement('button');download.type='button';download.textContent='Download TXT';download.addEventListener('click',()=>{const blob=new Blob([doc.content],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=doc.title.replace(/[^a-z0-9_-]+/gi,'-').slice(0,70)+ '-v'+doc.version+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+   const review=document.createElement('select');review.setAttribute('aria-label','Review decision for '+doc.title);for(const value of ['Reviewed','Approved','Changes requested']){const option=document.createElement('option');option.value=value;option.textContent=value;review.append(option);}review.value=['Reviewed','Approved','Changes requested'].includes(doc.status)?doc.status:'Reviewed';
+   const note=document.createElement('textarea');note.rows=2;note.maxLength=2000;note.placeholder='Review note (optional)';note.value=doc.review_note||'';
+   const save=document.createElement('button');save.type='button';save.textContent='Submit review';save.addEventListener('click',async()=>{save.disabled=true;try{const r=await fetch('/api/client/project-documents',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({projectId,documentId:doc.id,status:review.value,note:note.value})});const result=await r.json();if(!r.ok||!result.ok)throw new Error(result.message||'Review could not be saved.');meta.textContent=doc.document_type+' · '+result.status+' · Review saved';}catch(error){meta.textContent=error.message;}finally{save.disabled=false;}});
+   actions.append(download,review,save);card.append(title,meta,preview,note,actions);target.append(card);
   }
- }catch(error){target.textContent=error.message||'Project files are currently unavailable.';}
-}
-async function uploadProjectFile(projectId,fileInput,status){
- const file=fileInput.files?.[0];if(!file){status.textContent='Choose a file first.';return;}
- const form=new FormData();form.append('projectId',projectId);form.append('file',file);
- const response=await fetch('/api/client/project-files',{method:'POST',credentials:'same-origin',body:form});
- const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'Upload failed.');
- fileInput.value='';status.textContent='File uploaded successfully.';return data;
+ }catch(error){target.textContent=error.message||'Project documents are unavailable.';}
 }
 async function loadProjects(){
  const target=document.getElementById('clientProjects');
@@ -153,16 +155,9 @@ async function loadProjects(){
    milestoneForm.addEventListener('submit',async event=>{event.preventDefault();milestoneButton.disabled=true;planMessage.textContent='Saving milestone…';try{await projectAction({action:'create_milestone',projectId:project.id,title:milestoneInput.value,description:milestoneDesc.value});milestoneInput.value='';milestoneDesc.value='';planMessage.textContent='Milestone saved.';await renderProjectPlan(project.id,planningBody);}catch(error){planMessage.textContent=error.message;}finally{milestoneButton.disabled=false;}});
    planning.append(milestoneForm);
    const filesSection=document.createElement('section');filesSection.style.cssText='margin-top:16px;padding-top:14px;border-top:1px solid #e2ecef';
-   const filesHeading=document.createElement('h4');filesHeading.textContent='Project files and deliverables';filesSection.append(filesHeading);
-   const filesList=document.createElement('div');filesList.textContent='Loading project files…';filesSection.append(filesList);
-   const uploadForm=document.createElement('form');uploadForm.style.cssText='display:grid;gap:8px;margin-top:10px';
-   const fileInput=document.createElement('input');fileInput.type='file';fileInput.accept='.pdf,.txt,.csv,.docx,.xlsx,.pptx,.png,.jpg,.jpeg';fileInput.required=true;
-   const fileHint=document.createElement('span');fileHint.className='request-meta';fileHint.textContent='PDF, TXT, CSV, DOCX, XLSX, PPTX, PNG or JPG · maximum 8 MB';
-   const uploadButton=document.createElement('button');uploadButton.type='submit';uploadButton.textContent='Upload project file';
-   const uploadStatus=document.createElement('span');uploadStatus.className='request-meta';uploadStatus.setAttribute('role','status');
-   uploadForm.append(fileInput,fileHint,uploadButton,uploadStatus);
-   uploadForm.addEventListener('submit',async event=>{event.preventDefault();uploadButton.disabled=true;uploadStatus.textContent='Uploading…';try{await uploadProjectFile(project.id,fileInput,uploadStatus);await renderProjectFiles(project.id,filesList);}catch(error){uploadStatus.textContent=error.message;}finally{uploadButton.disabled=false;}});
-   filesSection.append(uploadForm);
+   const filesHeading=document.createElement('h4');filesHeading.textContent='Documents and deliverables';filesSection.append(filesHeading);
+   const filesList=document.createElement('div');filesList.textContent='Loading project documents…';filesSection.append(filesList);
+   renderProjectDocuments(project.id,filesList);
    const collaboration=document.createElement('section');collaboration.style.cssText='margin-top:16px;padding-top:14px;border-top:1px solid #e2ecef';
    const collabTitle=document.createElement('h4');collabTitle.textContent='Messages and activity';collaboration.append(collabTitle);
    const collabBody=document.createElement('div');collabBody.textContent='Loading messages and activity…';collaboration.append(collabBody);
