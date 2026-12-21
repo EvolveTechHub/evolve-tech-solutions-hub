@@ -112,8 +112,7 @@ async function renderProjectDocuments(projectId,target){
   const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'Could not load project documents.');
   target.replaceChildren();
   if(!data.documents.length){const empty=document.createElement('p');empty.className='request-meta';empty.textContent='No documents have been shared on this project yet.';target.append(empty);return;}
-  const latest=new Map();for(const doc of data.documents){const key=doc.title+'|'+doc.document_type;if(!latest.has(key)||latest.get(key).version<doc.version)latest.set(key,doc);}
-  for(const doc of latest.values()){
+  for(const doc of data.documents){
    const card=document.createElement('article');card.style.cssText='border:1px solid #d9e7eb;border-radius:10px;padding:12px;margin:9px 0';
    const title=document.createElement('strong');title.textContent=doc.title+' · v'+doc.version;
    const meta=document.createElement('p');meta.className='request-meta';meta.textContent=doc.document_type+' · '+doc.status+' · '+new Date(doc.created_at).toLocaleString();
