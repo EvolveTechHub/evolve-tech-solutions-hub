@@ -1,4 +1,4 @@
-import {clientJson,requireClientDB,hashClientPassword} from "../../lib/client-auth.js";
+import {clientJson,requireClientDB,hashClientPassword,validClientEmail} from "../../lib/client-auth.js";
 async function digest(value){const bytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)));return [...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");}
 async function ensureResetTable(DB){await DB.prepare(`CREATE TABLE IF NOT EXISTS client_password_resets (id TEXT PRIMARY KEY, client_account_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL)`).run();await DB.prepare("CREATE INDEX IF NOT EXISTS idx_client_password_resets_account ON client_password_resets(client_account_id, created_at)").run();}
 export async function onRequestPost({request,env}){
