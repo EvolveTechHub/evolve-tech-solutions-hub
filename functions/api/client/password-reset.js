@@ -6,7 +6,7 @@ export async function onRequestPost({request,env}){
  if(!request.headers.get("content-type")?.includes("application/json"))return clientJson({ok:false,message:"Invalid request."},415);
  try{
   const body=await request.json(),email=typeof body.email==="string"?body.email.trim().toLowerCase():"",token=typeof body.token==="string"?body.token.trim():"",password=typeof body.password==="string"?body.password:"";
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||token.length<30||token.length>128)return clientJson({ok:false,message:"Enter the account email and valid one-time recovery code."},400);
+  if(!validClientEmail(email)||token.length<30||token.length>128)return clientJson({ok:false,message:"Enter the account email and valid one-time recovery code."},400);
   if(password.length<12||password.length>128)return clientJson({ok:false,message:"Choose a new password between 12 and 128 characters."},400);
   await requireClientDB(env);await ensureResetTable(env.DB);
   const tokenHash=await digest(token),now=new Date().toISOString();
