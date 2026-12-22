@@ -56,6 +56,8 @@ export async function onRequestPost({ request, env }) {
     if (!["Reviewed","Changes requested","Approved"].includes(status)) return clientJson({ ok:false, message:"Choose a valid review decision." },400);
     const now = new Date().toISOString();
     await env.DB.prepare("UPDATE client_project_documents SET status=?,review_note=?,updated_at=? WHERE id=?").bind(status,note,now,documentId).run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS client_project_activity(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,client_account_id TEXT NOT NULL,event_type TEXT NOT NULL,description TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+    await env.DB.prepare("INSERT INTO client_project_activity(id,project_id,client_account_id,event_type,description,created_at) VALUES(?,?,?,'document_review',?,?)").bind(crypto.randomUUID(),projectId,accountId,"Client submitted document review: "+status+".",now).run();
     return clientJson({ ok:true, message:"Your document review has been recorded.", status });
   } catch { return clientJson({ ok:false, message:"Your document review could not be saved." },500); }
 }
