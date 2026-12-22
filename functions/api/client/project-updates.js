@@ -16,7 +16,8 @@ export async function onRequestGet({request,env}){
   if(projectId&&!await owned(env.DB,projectId,account))return clientJson({ok:false,message:"Project not found."},404);
   const sql=`SELECT p.id AS project_id,p.title AS project_title,
    (SELECT COUNT(*) FROM client_project_updates u WHERE u.project_id=p.id AND u.client_account_id=p.client_account_id AND u.created_at>COALESCE((SELECT last_seen_at FROM client_project_reads r WHERE r.project_id=p.id AND r.client_account_id=p.client_account_id),'1970-01-01T00:00:00.000Z')) AS unread_updates,
-   (SELECT COUNT(*) FROM client_project_messages m WHERE m.project_id=p.id AND m.client_account_id=p.client_account_id AND m.sender_type='team' AND m.created_at>COALESCE((SELECT last_seen_at FROM client_project_reads r WHERE r.project_id=p.id AND r.client_account_id=p.client_account_id),'1970-01-01T00:00:00.000Z')) AS unread_messages
+   (SELECT COUNT(*) FROM client_project_messages m WHERE m.project_id=p.id AND m.client_account_id=p.client_account_id AND m.sender_type='team' AND m.created_at>COALESCE((SELECT last_seen_at FROM client_project_reads r WHERE r.project_id=p.id AND r.client_account_id=p.client_account_id),'1970-01-01T00:00:00.000Z')) AS unread_messages,
+   (SELECT COUNT(*) FROM client_project_activity a WHERE a.project_id=p.id AND a.client_account_id=p.client_account_id AND a.created_at>COALESCE((SELECT last_seen_at FROM client_project_reads r WHERE r.project_id=p.id AND r.client_account_id=p.client_account_id),'1970-01-01T00:00:00.000Z')) AS unread_activity
    FROM client_projects p WHERE p.client_account_id=? ${projectId?"AND p.id=?":""} ORDER BY p.created_at DESC`;
   const rows=await env.DB.prepare(sql).bind(...(projectId?[account,projectId]:[account])).all();
   let updates=[];
