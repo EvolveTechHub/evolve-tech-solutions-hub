@@ -773,7 +773,7 @@ const datasetPanel=document.getElementById("datasetPanel");
 const analyticsModePanel=document.getElementById("analyticsModePanel");
 const analyticsModeHint=document.getElementById("analyticsModeHint");
 const analyticsModeInputs=[...document.querySelectorAll('input[name="analyticsMode"]')];
-function selectedAnalyticsMode(){return form.querySelector('input[name="analyticsMode"]:checked')?.value||"platform";}
+function selectedAnalyticsMode(){return document.querySelector('input[name="analyticsMode"]:checked')?.value||"platform";}
 function updateAnalyticsMode(){
  const mode=selectedAnalyticsMode();
  datasetPanel.hidden=!(mode==="dataset"||mode==="both");
