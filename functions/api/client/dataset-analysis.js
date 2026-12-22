@@ -86,6 +86,100 @@ function numeric(value) {
 }
 
 
+function buildDataQuality(headers, data, columns, duplicateRows, repeatedHeaderRows, rowWidthIssues) {
+  const totalCells = Math.max(1, data.length * headers.length);
+  const missingCells = columns.reduce((sum, column) => sum + column.missing, 0);
+  const invalidNumeric = columns.filter(column => column.type === "numeric").map(column => {
+    const index = headers.indexOf(column.name);
+    const invalidCount = data.reduce((count, row) => count + (row[index] !== "" && numeric(row[index]) === null ? 1 : 0), 0);
+    return { column: column.name, invalidCount };
+  }).filter(item => item.invalidCount > 0);
+  const identifierColumns = headers.map((name, index) => ({ name, index }))
+    .filter(item => /^(order|invoice|transaction|receipt|reference)[ _-]?id$/i.test(item.name.trim()));
+  const repeatedIdentifiers = identifierColumns.map(item => {
+    const groups = new Map();
+    data.forEach((row, rowIndex) => {
+      const value = row[item.index];
+      if (!value) return;
+      if (!groups.has(value)) groups.set(value, []);
+      groups.get(value).push(rowIndex + 2);
+    });
+    const repeated = [...groups.entries()].filter(([, indexes]) => indexes.length > 1);
+    return {
+      column: item.name,
+      repeatedValueGroups: repeated.length,
+      affectedRows: repeated.reduce((sum, [, indexes]) => sum + indexes.length, 0),
+      examples: repeated.slice(0, 10).map(([value, indexes]) => ({
+        value: value.slice(0, 80), rowNumbers: indexes.slice(0, 10)
+      })),
+      interpretation: "Repeated identifiers may represent valid multi-line transactions; review them rather than deleting them automatically."
+    };
+  });
+  const findColumn = pattern => headers.findIndex(name => pattern.test(name.replace(/[_-]+/g, " ")));
+  const quantityIndex = findColumn(/^quantity$|^units? sold$|^items? sold$/i);
+  const priceIndex = findColumn(/^unit price$|^price per unit$/i);
+  const grossIndex = findColumn(/^gross sales$|^gross revenue$/i);
+  const netIndex = findColumn(/^net sales$|^net revenue$/i);
+  const discountIndex = findColumn(/^discount(?: amount)?$/i);
+  const formulaChecks = [];
+  const compareFormula = (label, actualIndex, expectedForRow) => {
+    if (actualIndex < 0) return;
+    let checked = 0, mismatches = 0;
+    data.forEach(row => {
+      const actual = numeric(row[actualIndex]);
+      const expected = expectedForRow(row);
+      if (actual === null || expected === null || !Number.isFinite(expected)) return;
+      checked++;
+      if (Math.abs(actual - expected) > Math.max(0.02, Math.abs(expected) * 0.001)) mismatches++;
+    });
+    if (checked) formulaChecks.push({
+      check: label, checkedRows: checked, mismatchRows: mismatches,
+      status: mismatches ? "review" : "consistent",
+      tolerance: "0.02 currency units or 0.1%, whichever is greater"
+    });
+  };
+  if (quantityIndex >= 0 && priceIndex >= 0 && grossIndex >= 0) {
+    compareFormula("Gross sales versus quantity × unit price", grossIndex, row => {
+      const quantity = numeric(row[quantityIndex]), price = numeric(row[priceIndex]);
+      return quantity === null || price === null ? null : quantity * price;
+    });
+  }
+  if (grossIndex >= 0 && discountIndex >= 0 && netIndex >= 0) {
+    compareFormula("Net sales versus gross sales − discount", netIndex, row => {
+      const gross = numeric(row[grossIndex]), discount = numeric(row[discountIndex]);
+      return gross === null || discount === null ? null : gross - discount;
+    });
+  }
+  const duplicateRate = data.length ? duplicateRows / data.length : 0;
+  const missingRate = missingCells / totalCells;
+  const invalidRate = invalidNumeric.reduce((sum, item) => sum + item.invalidCount, 0) / totalCells;
+  const structuralRate = data.length ? rowWidthIssues / data.length : 0;
+  const score = Math.max(0, Math.round(100 - missingRate * 40 - duplicateRate * 30 - invalidRate * 20 - structuralRate * 10));
+  return {
+    score,
+    scoreScale: "0–100; weighted screening indicator, not a certification of dataset accuracy",
+    recordsAssessed: data.length,
+    cellsAssessed: data.length * headers.length,
+    missingCells,
+    missingRatePercent: Number((missingRate * 100).toFixed(2)),
+    duplicateRows,
+    duplicateRatePercent: Number((duplicateRate * 100).toFixed(2)),
+    repeatedHeaderRows,
+    inconsistentRowWidthCount: rowWidthIssues,
+    invalidNumericValues: invalidNumeric,
+    repeatedIdentifiers,
+    formulaChecks,
+    flags: [
+      ...(missingCells ? [{ severity: "warning", type: "missing_values", count: missingCells }] : []),
+      ...(duplicateRows ? [{ severity: "warning", type: "exact_duplicate_rows", count: duplicateRows }] : []),
+      ...(repeatedHeaderRows ? [{ severity: "warning", type: "repeated_header_rows", count: repeatedHeaderRows }] : []),
+      ...(rowWidthIssues ? [{ severity: "warning", type: "inconsistent_row_width", count: rowWidthIssues }] : []),
+      ...(invalidNumeric.length ? [{ severity: "warning", type: "invalid_numeric_values", count: invalidNumeric.reduce((sum, item) => sum + item.invalidCount, 0) }] : []),
+      ...formulaChecks.filter(item => item.mismatchRows).map(item => ({ severity: "warning", type: "formula_mismatch", check: item.check, count: item.mismatchRows }))
+    ]
+  };
+}
+
 function selectAnalyticsMetricIndexes(headers, columns) {
   const candidates = columns.map((column, index) => ({ column, index }))
     .filter(item => item.column.type === "numeric");
@@ -341,7 +435,9 @@ export async function onRequestPost({ request, env }) {
     const headers = rows[0].map((h, i) => (h.trim() || "Column " + (i + 1)).slice(0, 100));
     if (headers.length > MAX_COLUMNS) return clientJson({ ok: false, message: "The dataset exceeds the 100-column limit." }, 400);
     if (new Set(headers.map(h => h.toLowerCase())).size !== headers.length) return clientJson({ ok: false, message: "Column names must be unique. Please rename duplicate headers." }, 400);
-    const data = rows.slice(1).map(r => headers.map((_, i) => (r[i] ?? "").trim()));
+    const rawDataRows = rows.slice(1);
+    const rowWidthIssues = rawDataRows.filter(row => row.length !== headers.length).length;
+    const data = rawDataRows.map(r => headers.map((_, i) => (r[i] ?? "").trim()));
 
     const columns = headers.map((name, index) => {
       const values = data.map(r => r[index]);
@@ -391,6 +487,7 @@ export async function onRequestPost({ request, env }) {
     const preview = data.slice(0, 8).map(row => Object.fromEntries(headers.map((header, index) => [
       header, columns[index].privacySuppressed && row[index] ? "[SUPPRESSED]" : row[index]
     ])));
+    const dataQuality = buildDataQuality(headers, data, columns, duplicates, repeatedHeaderRows, rowWidthIssues);
     const numericIndexes = selectAnalyticsMetricIndexes(headers, columns);
     const categoryCandidates = columns.map((c, i) => ({ c, i })).filter(x => x.c.type !== "numeric" && x.c.distinct > 1 && x.c.distinct <= 12 && x.c.topValues && !x.c.privacySuppressed);
     const categoryIndex = (categoryCandidates.find(x => /product|category|type|region|channel|segment|status/i.test(x.c.name) && !/date|time|year|month/i.test(x.c.name)) || categoryCandidates.find(x => !/date|time|year|month/i.test(x.c.name)) || categoryCandidates[0])?.i ?? -1;
@@ -474,7 +571,8 @@ export async function onRequestPost({ request, env }) {
         rows: data.length,
         columnCount: headers.length,
         duplicateRows: duplicates,
-        qualityFlags: { repeatedHeaderRows, privacySuppressedColumns: columns.filter(column => column.privacySuppressed).map(column => ({ name: column.name, reason: column.privacyReason })) },
+        dataQuality,
+        qualityFlags: { repeatedHeaderRows, rowWidthIssues, privacySuppressedColumns: columns.filter(column => column.privacySuppressed).map(column => ({ name: column.name, reason: column.privacyReason })) },
         preview,
         columnSummaries: columns,
         chartData,
