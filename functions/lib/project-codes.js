@@ -1,15 +1,18 @@
+const SERVICE_CANONICAL = new Map([
+  ["Data Analytics & Predictive Intelligence", "Data Analytics Platforms"],
+  ["Cybersecurity (Authorised Defensive Work)", "Cybersecurity & Risk Tools"],
+  ["Automation", "Business Process Automation"]
+]);
+
 const SERVICE_PREFIXES = new Map([
   ["Custom AI Software", "CAI"],
   ["Data Analytics Platforms", "DA"],
-  ["Data Analytics & Predictive Intelligence", "DA"],
   ["Cybersecurity & Risk Tools", "CYB"],
-  ["Cybersecurity (Authorised Defensive Work)", "CYB"],
   ["Industry-specific AI", "IS"],
   ["Process Optimisation", "PO"],
   ["Predictive Analytics", "PA"],
   ["Cloud Architecture", "CLD"],
   ["Business Process Automation", "AUT"],
-  ["Automation", "AUT"],
   ["Decision Support", "DS"],
   ["Applied AI Research", "AIR"]
 ]);
@@ -19,7 +22,8 @@ function prefixFor(service) {
 }
 
 async function allocate(DB, service) {
-  const key = String(service || "Other Evolve Service").trim().slice(0, 160);
+  const rawKey = String(service || "Other Evolve Service").trim().slice(0, 160);
+  const key = SERVICE_CANONICAL.get(rawKey) || rawKey;
   const prefix = prefixFor(key);
   const row = await DB.prepare(
     "INSERT INTO client_project_counters(service_key,next_number) VALUES(?,1) ON CONFLICT(service_key) DO UPDATE SET next_number=next_number+1 RETURNING next_number"
