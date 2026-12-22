@@ -56,10 +56,11 @@ function renderProjectChoices(){
  setSuggestions('projectOptions',projects.map(projectLabel));
  setSuggestions('projectClientOptions',projects.flatMap(p=>[p.client_name,p.client_email]));
  const shown=projects.filter(p=>{
-  const projectText=[p.service,p.title,p.project_code].map(v=>safe(v).toLowerCase()).join(' ');
-  const projectTerms=q.split(/\\s+/).filter(Boolean);
-  const clientText=(safe(p.client_name)+' '+safe(p.client_email)).toLowerCase();
-  return projectTerms.every(term=>projectText.includes(term))&&clientText.includes(cq);
+  const normalize=value=>safe(value).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+  const projectText=normalize([p.service,p.title,p.project_code].join(' '));
+  const projectTerms=normalize(q).split(/\s+/).filter(Boolean);
+  const clientText=normalize(safe(p.client_name)+' '+safe(p.client_email));
+  return projectTerms.every(term=>projectText.includes(term))&&clientText.includes(normalize(cq));
  });
  select.replaceChildren(new Option(shown.length?'Choose a client project':'No matching projects',''));
  shown.forEach(p=>select.add(new Option((p.project_code?p.project_code+' · ':'')+(p.service?p.service+' — ':'')+p.title+' — '+(p.client_name||p.client_email),String(p.id))));
