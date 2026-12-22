@@ -1,6 +1,7 @@
 import { isAuthenticated, jsonReply } from "../../lib/admin-auth.js";
 
 async function ensure(DB) {
+  await DB.prepare("CREATE TABLE IF NOT EXISTS client_project_activity (id TEXT PRIMARY KEY,project_id TEXT NOT NULL,client_account_id TEXT NOT NULL,event_type TEXT NOT NULL,description TEXT NOT NULL,created_at TEXT NOT NULL)").run();
   await DB.prepare(`CREATE TABLE IF NOT EXISTS admin_project_activity_reads (
     project_id TEXT PRIMARY KEY, last_seen_at TEXT NOT NULL
   )`).run();
