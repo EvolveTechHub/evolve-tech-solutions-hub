@@ -21,10 +21,9 @@ function prefixFor(service) {
 async function allocate(DB, service) {
   const key = String(service || "Other Evolve Service").trim().slice(0, 160);
   const prefix = prefixFor(key);
-  await DB.prepare(
-    "INSERT INTO client_project_counters(service_key,next_number) VALUES(?,1) ON CONFLICT(service_key) DO UPDATE SET next_number=next_number+1"
-  ).bind(key).run();
-  const row = await DB.prepare("SELECT next_number FROM client_project_counters WHERE service_key=?").bind(key).first();
+  const row = await DB.prepare(
+    "INSERT INTO client_project_counters(service_key,next_number) VALUES(?,1) ON CONFLICT(service_key) DO UPDATE SET next_number=next_number+1 RETURNING next_number"
+  ).bind(key).first();
   const number = Number(row?.next_number || 1);
   return prefix + String(number).padStart(5, "0");
 }
