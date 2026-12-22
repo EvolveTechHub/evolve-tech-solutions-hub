@@ -50,7 +50,21 @@ async function loadServiceAnalytics(){
   catch(error){target.replaceChildren();const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=5;td.className='empty';td.textContent=error.message||'Could not load AI task records.';tr.appendChild(td);target.appendChild(tr);}
  }
 
-function renderProjectChoices(){const projects=window.__evolveProjectChoices||[],select=$('projectMessageSelect'),q=$('projectSearch').value.trim().toLowerCase(),cq=$('projectClientSearch').value.trim().toLowerCase(),previous=select.value;setSuggestions('projectOptions',projects.map(p=>p.title+' · '+(p.project_code||'')));setSuggestions('projectClientOptions',projects.flatMap(p=>[p.client_name,p.client_email]));const shown=projects.filter(p=>(safe(p.title)+' '+safe(p.project_code)+' '+safe(p.service)).toLowerCase().includes(q)&&(safe(p.client_name)+' '+safe(p.client_email)).toLowerCase().includes(cq));select.replaceChildren(new Option(shown.length?'Choose a client project':'No matching projects',''));shown.forEach(p=>select.add(new Option((p.project_code?p.project_code+' · ':'')+p.title+' — '+(p.client_name||p.client_email),String(p.id))));if(shown.some(p=>String(p.id)===previous))select.value=previous;}
+function renderProjectChoices(){
+ const projects=window.__evolveProjectChoices||[],select=$('projectMessageSelect'),q=$('projectSearch').value.trim().toLowerCase(),cq=$('projectClientSearch').value.trim().toLowerCase(),previous=select.value;
+ const projectLabel=p=>[p.service,p.title,p.project_code].filter(Boolean).join(' — ').replace(/ — ([^—]*)$/, ' · $1');
+ setSuggestions('projectOptions',projects.map(projectLabel));
+ setSuggestions('projectClientOptions',projects.flatMap(p=>[p.client_name,p.client_email]));
+ const shown=projects.filter(p=>{
+  const projectText=[p.service,p.title,p.project_code].map(v=>safe(v).toLowerCase()).join(' ');
+  const projectTerms=q.split(/\\s+/).filter(Boolean);
+  const clientText=(safe(p.client_name)+' '+safe(p.client_email)).toLowerCase();
+  return projectTerms.every(term=>projectText.includes(term))&&clientText.includes(cq);
+ });
+ select.replaceChildren(new Option(shown.length?'Choose a client project':'No matching projects',''));
+ shown.forEach(p=>select.add(new Option((p.project_code?p.project_code+' · ':'')+(p.service?p.service+' — ':'')+p.title+' — '+(p.client_name||p.client_email),String(p.id))));
+ if(shown.some(p=>String(p.id)===previous))select.value=previous;
+}
 async function loadProjectChoices(){
  const select=$('projectMessageSelect');try{
   const response=await fetch('/api/admin/client-projects',{cache:'no-store',credentials:'same-origin'});
