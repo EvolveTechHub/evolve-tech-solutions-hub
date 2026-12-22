@@ -86,6 +86,32 @@ function numeric(value) {
 }
 
 
+function selectAnalyticsMetricIndexes(headers, columns) {
+  const candidates = columns.map((column, index) => ({ column, index }))
+    .filter(item => item.column.type === "numeric");
+  const score = name => {
+    const value = String(name || "").toLowerCase().replace(/[_-]+/g, " ");
+    if (/unit\s*price|price\s*per|discount|tax\s*rate|percent(age)?|\brate\b|average|\bavg\b/.test(value)) return -1;
+    if (/\b(quantity|units? sold|items? sold)\b/.test(value)) return 100;
+    if (/\bnet\s*(sales|revenue|amount)\b/.test(value)) return 95;
+    if (/\bgross\s*(sales|revenue|amount)\b/.test(value)) return 90;
+    if (/\b(sales|revenue|turnover|amount)\b/.test(value)) return 85;
+    if (/\b(order|orders|transactions?)\s*(count|number)?\b|\bcount\b/.test(value)) return 75;
+    if (/\b(cost|expense|spend)\b/.test(value)) return 65;
+    return 0;
+  };
+  const ranked = candidates.map(item => ({ ...item, score: score(item.column.name) }))
+    .filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 3);
+  if (ranked.length) return ranked.map(item => item.index);
+  return candidates.filter(item => !/unit\s*price|price\s*per|discount|tax\s*rate|percent(age)?|\brate\b|average|\bavg\b/i.test(item.column.name))
+    .slice(0, 3).map(item => item.index)
+    .concat(candidates.length && !candidates.some(item => !/unit\s*price|price\s*per|discount|tax\s*rate|percent(age)?|\brate\b|average|\bavg\b/i.test(item.column.name)) ? candidates.slice(0, 3).map(item => item.index) : [])
+    .filter((index, position, all) => all.indexOf(index) === position)
+    .slice(0, 3);
+}
+
 function linearFit(values) {
   const n = values.length;
   const meanX = (n - 1) / 2;
@@ -365,7 +391,7 @@ export async function onRequestPost({ request, env }) {
     const preview = data.slice(0, 8).map(row => Object.fromEntries(headers.map((header, index) => [
       header, columns[index].privacySuppressed && row[index] ? "[SUPPRESSED]" : row[index]
     ])));
-    const numericIndexes = columns.map((c, i) => c.type === "numeric" ? i : -1).filter(i => i >= 0).slice(0, 3);
+    const numericIndexes = selectAnalyticsMetricIndexes(headers, columns);
     const categoryCandidates = columns.map((c, i) => ({ c, i })).filter(x => x.c.type !== "numeric" && x.c.distinct > 1 && x.c.distinct <= 12 && x.c.topValues && !x.c.privacySuppressed);
     const categoryIndex = (categoryCandidates.find(x => /product|category|type|region|channel|segment|status/i.test(x.c.name) && !/date|time|year|month/i.test(x.c.name)) || categoryCandidates.find(x => !/date|time|year|month/i.test(x.c.name)) || categoryCandidates[0])?.i ?? -1;
     let chartData = null;
