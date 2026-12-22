@@ -4,6 +4,8 @@ export async function onRequestGet({request,env}){
   try{
     if(!(await isAuthenticated(request,env)))return jsonReply({ok:false,message:"Please sign in to view service analytics."},401);
     if(!env.DB)return jsonReply({ok:false,message:"Database is not configured."},503);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS client_ai_tasks (id TEXT PRIMARY KEY,client_account_id TEXT NOT NULL,service TEXT NOT NULL,task_mode TEXT NOT NULL,objective TEXT NOT NULL,result TEXT NOT NULL,model TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS client_projects (id TEXT PRIMARY KEY,client_account_id TEXT NOT NULL,source_ai_task_id TEXT NOT NULL UNIQUE,title TEXT NOT NULL,service TEXT NOT NULL,objective TEXT NOT NULL,scope_snapshot TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Planned',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
     const [tasks,projects,statuses,requests,daily]=await Promise.all([
       env.DB.prepare("SELECT service,COUNT(*) AS total,COUNT(DISTINCT client_account_id) AS clients FROM client_ai_tasks GROUP BY service ORDER BY total DESC").all(),
       env.DB.prepare("SELECT service,COUNT(*) AS total FROM client_projects GROUP BY service ORDER BY total DESC").all(),
