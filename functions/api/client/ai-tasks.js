@@ -89,9 +89,22 @@ function outputInstructions(service, preferences, mode) {
   const requested = ["Executive report", "Detailed technical report", "Charts and visualisations", "Implementation roadmap", "Recommendations", "Prototype or proof of concept"];
   const selected = requested.filter(label => preferences.includes(label));
   const base = OUTPUT_BLUEPRINTS[service] || "Provide a service-specific deliverable with scope, evidence, analysis, options, recommendations, implementation steps, risks and acceptance criteria.";
+  const completionStandard = service === "Data Analytics Platforms" ? `
+MANDATORY COMPLETION STANDARD FOR DATA ANALYTICS PLATFORM DESIGN:
+Do not merely promise, describe, or say that an item "will be provided", "will be defined", "will be considered" or "will be developed". Actually provide the preliminary design now, using clearly labelled recommendations where facts are unknown.
+- Include a populated logical data-model table with at least 5 relevant proposed entities/tables, their purpose, exact grain, example key fields, primary/foreign keys and relationships/cardinality. Mark fields as proposed, not confirmed. Include a short relationship explanation and aggregation/join safeguards.
+- Include a KPI catalogue table with at least 6 applicable metrics. Give an explicit formula for each, unit, grain, aggregation, filters/edge cases, required fields, owner role and refresh recommendation. Mark definitions for approval. Do not include metrics that require unavailable source fields without flagging the dependency.
+- Provide dashboard specifications as actual separate dashboard entries. For each, state audience, decisions/questions, KPI cards, at least 2 chart specifications with axes/dimensions and required fields, filters, drill-down path, detail view, freshness/quality indicators and access caveats. If a chart depends on unconfirmed fields, say so.
+- Provide an actual numbered end-to-end data flow with at least 7 stages. For each stage state input, processing/responsibility, output, control and failure response.
+- Provide a technology options comparison table with categories/options, selection criteria, trade-offs and what must be confirmed. Do not invent a chosen stack.
+- Provide an implementation roadmap table with at least 5 dependency-ordered phases, each with objective, concrete deliverables, prerequisites, owner role, decision gate and exit condition. Do not invent calendar dates or durations.
+- Provide at least 12 distinct acceptance test cases in a table. Every case must contain an ID, precondition/test data, action and observable expected result. Include reconciliation, duplicate/key integrity, referential integrity, metric edge cases, returns/refunds, date boundaries, filter/drill-down consistency, access denial, refresh failure, stale-data warning, audit and backup/restore where applicable. These are proposed tests, not passed results.
+- Provide a prioritised risk register with cause, consequence, mitigation and owner role, plus focused client questions and immediate next actions.
+When the user has not supplied data, use formulas, schema and chart specifications—not fabricated values or findings. Use concise but sufficiently complete tables. If output space is constrained, prioritise completing these artefacts over generic explanatory prose.` : "";
   return `SERVICE DELIVERABLE CONTRACT:
 ${base}
 Use clear Markdown headings and numbered sections. Start with a short executive summary and end with assumptions, information still required, and next actions. For every recommendation, explain its rationale, priority, owner role (not an invented person), dependencies and a measurable completion or acceptance test where possible. Include tables only where they improve comparison. Distinguish supplied facts, analysis, assumptions and proposals. Never fabricate data, citations, costs, performance, test results or completed implementation.
+${completionStandard}
 Requested deliverables: ${selected.length ? selected.join(", ") : "A concise primary service deliverable and practical recommendations"}.
 If charts are requested but no quantitative data is supplied, describe the exact chart specification and required fields; do not invent chart values. If a prototype is requested, provide a clearly labelled illustrative blueprint, pseudocode or acceptance-ready specification as appropriate; do not claim a working prototype was built.
 Task mode: ${mode}. ${mode === "Advanced" ? "Follow the user's detailed instructions closely and provide technical depth." : "Guide the user through the decision, explain terminology plainly and identify the most useful next clarification."}`;
@@ -191,7 +204,8 @@ export async function onRequestPost({ request, env }) {
       { role: "system", content: systemInstructions(service) },
       { role: "user", content: `Service: ${service}\nTask mode: ${mode}\n\nUser's task and instructions:\n${objective}\n\nService-specific answers, audience, success measure, requested deliverables and constraints:\n${preferences || "Not specified"}\n\n${outputInstructions(service, preferences, mode)}\n\nProduce the deliverable now, tailored to the selected service and grounded only in supplied information. If required inputs are missing, state what is missing and provide a clearly labelled preliminary deliverable rather than fabricating results.` }
     ];
-    const inference = await env.AI.run(MODEL, { messages, max_tokens: 2200, temperature: 0.2 });
+    const outputTokenBudget = service === "Data Analytics Platforms" ? 3800 : 2200;
+    const inference = await env.AI.run(MODEL, { messages, max_tokens: outputTokenBudget, temperature: 0.2 });
     const result = clean(inference?.response, MAX_RESULT);
     if (!result) return clientJson({ ok: false, message: "The AI service did not return a usable result. Please try again." }, 502);
 
