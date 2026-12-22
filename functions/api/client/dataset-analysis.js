@@ -115,12 +115,12 @@ function buildDataQuality(headers, data, columns, duplicateRows, repeatedHeaderR
       interpretation: "Repeated identifiers may represent valid multi-line transactions; review them rather than deleting them automatically."
     };
   });
-  const findColumn = pattern => headers.findIndex(name => pattern.test(name.replace(/[_-]+/g, " ")));
-  const quantityIndex = findColumn(/^quantity$|^units? sold$|^items? sold$/i);
-  const priceIndex = findColumn(/^unit price$|^price per unit$/i);
-  const grossIndex = findColumn(/^gross sales$|^gross revenue$/i);
-  const netIndex = findColumn(/^net sales$|^net revenue$/i);
-  const discountIndex = findColumn(/^discount(?: amount)?$/i);
+  const findColumn = pattern => headers.findIndex(name => pattern.test(name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim()));
+  const quantityIndex = findColumn(/^(quantity|units? sold|items? sold)(\s|$)/i);
+  const priceIndex = findColumn(/^(unit price|price per unit)(\s|$)/i);
+  const grossIndex = findColumn(/^(gross sales|gross revenue)(\s|$)/i);
+  const netIndex = findColumn(/^(net sales|net revenue)(\s|$)/i);
+  const discountIndex = findColumn(/^discount( amount)?(\s|$)/i);
   const formulaChecks = [];
   const compareFormula = (label, actualIndex, expectedForRow) => {
     if (actualIndex < 0) return;
