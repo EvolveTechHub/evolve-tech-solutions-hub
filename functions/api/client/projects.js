@@ -86,6 +86,10 @@ export async function onRequestPost({ request, env }) {
       "SELECT id,project_code,title,service,objective,status,source_ai_task_id,created_at,updated_at FROM client_projects WHERE source_ai_task_id=? AND client_account_id=?"
     ).bind(taskId, accountId).first();
     if (!project) return clientJson({ ok: false, message: "The project could not be saved. Please try again." }, 500);
+    if (project.id === id) {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS client_project_activity(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,client_account_id TEXT NOT NULL,event_type TEXT NOT NULL,description TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+      await env.DB.prepare("INSERT INTO client_project_activity(id,project_id,client_account_id,event_type,description,created_at) VALUES(?,?,?,'project_created','Client created the project.',?)").bind(crypto.randomUUID(),project.id,accountId,now).run();
+    }
     return clientJson({ ok: true, created: project.id === id, project, message: project.id === id ? "Your project has been created and saved." : "This AI task has already been converted into a project." }, project.id === id ? 201 : 200);
   } catch {
     return clientJson({ ok: false, message: "The project could not be created right now. Please try again." }, 500);
