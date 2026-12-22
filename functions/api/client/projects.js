@@ -1,4 +1,5 @@
 import { clientFromRequest, clientJson, requireClientDB } from "../../lib/client-auth.js";
+import { ensureProjectCodes, allocateProjectCode } from "../../lib/project-codes.js";
 
 const MAX_SCOPE = 24000;
 
@@ -16,6 +17,7 @@ async function ensureProjectsTable(DB) {
     updated_at TEXT NOT NULL
   )`).run();
   await DB.prepare("CREATE INDEX IF NOT EXISTS idx_client_projects_account_created ON client_projects (client_account_id, created_at DESC)").run();
+  await ensureProjectCodes(DB);
 }
 
 function clean(value, max) {
@@ -36,7 +38,7 @@ export async function onRequestGet({ request, env }) {
     const accountId = await clientFromRequest(request, env);
     if (!accountId) return clientJson({ ok: false, message: "Sign in to view your projects." }, 401);
     const rows = await env.DB.prepare(
-      "SELECT id,title,service,objective,scope_snapshot,status,source_ai_task_id,created_at,updated_at FROM client_projects WHERE client_account_id=? ORDER BY created_at DESC LIMIT 50"
+      "SELECT id,project_code,title,service,objective,scope_snapshot,status,source_ai_task_id,created_at,updated_at FROM client_projects WHERE client_account_id=? ORDER BY created_at DESC LIMIT 50"
     ).bind(accountId).all();
     return clientJson({ ok: true, projects: rows.results || [] });
   } catch {
@@ -68,19 +70,20 @@ export async function onRequestPost({ request, env }) {
     if (!task) return clientJson({ ok: false, message: "That AI task could not be found in your account." }, 404);
 
     const existing = await env.DB.prepare(
-      "SELECT id,title,service,objective,status,source_ai_task_id,created_at,updated_at FROM client_projects WHERE source_ai_task_id=? AND client_account_id=?"
+      "SELECT id,project_code,title,service,objective,status,source_ai_task_id,created_at,updated_at FROM client_projects WHERE source_ai_task_id=? AND client_account_id=?"
     ).bind(taskId, accountId).first();
     if (existing) return clientJson({ ok: true, created: false, project: existing, message: "This AI task has already been converted into a project." });
 
     const id = crypto.randomUUID();
+    const projectCode = await allocateProjectCode(env.DB, task.service);
     const now = new Date().toISOString();
     const title = projectTitle(task.service, task.objective);
     const scope = clean(task.result, MAX_SCOPE);
     await env.DB.prepare(
-      "INSERT OR IGNORE INTO client_projects (id,client_account_id,source_ai_task_id,title,service,objective,scope_snapshot,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'Planned',?,?)"
-    ).bind(id, accountId, task.id, title, task.service, task.objective, scope, now, now).run();
+      "INSERT OR IGNORE INTO client_projects (id,client_account_id,source_ai_task_id,title,service,objective,scope_snapshot,status,created_at,updated_at,project_code) VALUES (?,?,?,?,?,?,?,'Planned',?,?,?)"
+    ).bind(id, accountId, task.id, title, task.service, task.objective, scope, now, now, projectCode).run();
     const project = await env.DB.prepare(
-      "SELECT id,title,service,objective,status,source_ai_task_id,created_at,updated_at FROM client_projects WHERE source_ai_task_id=? AND client_account_id=?"
+      "SELECT id,project_code,title,service,objective,status,source_ai_task_id,created_at,updated_at FROM client_projects WHERE source_ai_task_id=? AND client_account_id=?"
     ).bind(taskId, accountId).first();
     if (!project) return clientJson({ ok: false, message: "The project could not be saved. Please try again." }, 500);
     return clientJson({ ok: true, created: project.id === id, project, message: project.id === id ? "Your project has been created and saved." : "This AI task has already been converted into a project." }, project.id === id ? 201 : 200);
