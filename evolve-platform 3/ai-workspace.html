@@ -168,7 +168,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid #087f8c22;border-color
 </section>
 <p class="smallprint" id="aiRunNote">Sign in to your Client Account to run AI tasks. Initial limit: 3 tasks per account per 24 hours.</p>
 </div>
-<div id="formMessage" role="status" aria-live="polite"></div><section id="aiResultPanel" class="panel" hidden style="margin-top:20px;background:#f4fbfa;border-color:#b9dedd"><h2>AI task result</h2><p class="smallprint" id="aiResultMeta"></p><pre id="aiResult" style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.65;color:#173847"></pre><div class="actions"><button type="button" class="secondary" id="copyResult">Copy result</button><button type="button" class="secondary" id="downloadResult">Download text (.txt)</button><button type="button" class="secondary" id="downloadMarkdownResult">Download Markdown (.md)</button><button type="button" class="secondary" id="downloadHtmlResult">Download formatted report (.html)</button><button type="button" class="primary" id="downloadImplementationPack">Build implementation pack (.zip)</button></div><section id="createProjectPanel" hidden style="margin-top:18px;padding:18px;border:1px solid #b9dedd;border-radius:14px;background:#f4fbfa"><h3 style="margin:0 0 8px;color:#0a3948">Convert this AI task into a client project</h3><p class="smallprint">Review the saved task scope below. Creating a project records it as Planned; it does not start implementation or mark any work as completed.</p><div id="projectScopePreview" class="review-line"></div><label class="option" style="margin-top:12px"><input type="checkbox" id="confirmProjectScope"><span>I have reviewed and approve this task scope to be saved as a project.</span></label><div class="actions"><button type="button" class="primary" id="confirmCreateProject">Create project</button><button type="button" class="secondary" id="cancelCreateProject">Cancel</button></div><p id="projectCreateMessage" class="smallprint" role="status" aria-live="polite"></p></section></section><section class="panel" style="margin-top:20px"><h2>Recent AI tasks</h2><p class="smallprint">Your latest saved AI task results appear here when you are signed in.</p><div id="aiHistory" class="smallprint">Sign in to load your task history.</div></section>
+<div id="formMessage" role="status" aria-live="polite"></div><section id="aiResultPanel" class="panel" hidden style="margin-top:20px;background:#f4fbfa;border-color:#b9dedd"><h2>AI task result</h2><p class="smallprint" id="aiResultMeta"></p><pre id="aiResult" style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.65;color:#173847"></pre><div class="actions"><button type="button" class="secondary" id="copyResult">Copy result</button><button type="button" class="secondary" id="downloadResult">Download text (.txt)</button><button type="button" class="secondary" id="downloadMarkdownResult">Download Markdown (.md)</button><button type="button" class="secondary" id="downloadHtmlResult">Download formatted report (.html)</button><button type="button" class="secondary" id="downloadPdfResult">Download PDF (.pdf)</button><button type="button" class="primary" id="downloadImplementationPack">Build implementation pack (.zip)</button></div><section id="createProjectPanel" hidden style="margin-top:18px;padding:18px;border:1px solid #b9dedd;border-radius:14px;background:#f4fbfa"><h3 style="margin:0 0 8px;color:#0a3948">Convert this AI task into a client project</h3><p class="smallprint">Review the saved task scope below. Creating a project records it as Planned; it does not start implementation or mark any work as completed.</p><div id="projectScopePreview" class="review-line"></div><label class="option" style="margin-top:12px"><input type="checkbox" id="confirmProjectScope"><span>I have reviewed and approve this task scope to be saved as a project.</span></label><div class="actions"><button type="button" class="primary" id="confirmCreateProject">Create project</button><button type="button" class="secondary" id="cancelCreateProject">Cancel</button></div><p id="projectCreateMessage" class="smallprint" role="status" aria-live="polite"></p></section></section><section class="panel" style="margin-top:20px"><h2>Recent AI tasks</h2><p class="smallprint">Your latest saved AI task results appear here when you are signed in.</p><div id="aiHistory" class="smallprint">Sign in to load your task history.</div></section>
 </form>
 </section>
 <aside class="panel side-panel">
@@ -1174,8 +1174,61 @@ function downloadTaskFile(content,type,extension){
  const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=safeService+"-deliverable."+extension;a.click();setTimeout(()=>URL.revokeObjectURL(url),1200);
 }
 function escapeTaskHtml(value){return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
+
+function downloadTaskPdf(){
+ if(!latestResult)return;
+ const enc=new TextEncoder(),objects=[];
+ const add=value=>{objects.push(value);return objects.length;};
+ const safe=value=>reportText(value).replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
+ const source=latestResult.replace(/\r/g,"").split("\n"),lines=[];
+ for(const raw of source){
+  if(!raw.trim()){lines.push("");continue;}
+  const words=reportText(raw).split(/\s+/);let line="";
+  for(const word of words){
+   if(!word)continue;
+   if((line+" "+word).trim().length>92){if(line)lines.push(line);line=word;}
+   else line=(line+" "+word).trim();
+  }
+  if(line)lines.push(line);
+ }
+ const pages=[];let page=[];
+ for(const line of lines){if(page.length>=45){pages.push(page);page=[];}page.push(line);}
+ if(page.length||!pages.length)pages.push(page);
+ const fontId=add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+ const boldId=add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+ const pageIds=[];
+ for(let i=0;i<pages.length;i++){
+  let stream="BT\n/F2 15 Tf\n0.04 0.22 0.28 rg\n48 752 Td\n("+safe(service.name)+") Tj\n/F1 8 Tf\n0.35 0.43 0.48 rg\n0 -17 Td\n("+safe(latestMeta||"Evolve AI Workspace deliverable")+") Tj\nET\n0.85 0.90 0.91 RG\n48 724 m\n564 724 l\nS\n";
+  let y=704;
+  for(const line of pages[i]){
+   if(!line){y-=7;continue;}
+   const heading=/^(?:#{1,6}\s|(?:[1-9]|1[0-9])\.\s|[A-Z][A-Z0-9 &/()-]{5,}:?$)/.test(line);
+   stream+="BT\n/"+(heading?"F2":"F1")+" "+(heading?10:9)+" Tf\n"+(heading?"0.04 0.22 0.28":"0.12 0.20 0.25")+" rg\n48 "+y+" Td\n("+safe(line)+") Tj\nET\n";
+   y-=heading?17:13;
+  }
+  stream+="BT\n/F1 8 Tf\n0.4 0.45 0.48 rg\n500 28 Td\n("+safe("Page "+(i+1)+" of "+pages.length)+") Tj\nET\n";
+  const streamId=add("<< /Length "+enc.encode(stream).length+" >>\nstream\n"+stream+"endstream");
+  const pageId=add("<< /Type /Page /Parent PAGES_REF /MediaBox [0 0 612 792] /Resources << /Font << /F1 "+fontId+" 0 R /F2 "+boldId+" 0 R >> >> /Contents "+streamId+" 0 R >>");
+  pageIds.push(pageId);
+ }
+ const pagesId=add("<< /Type /Pages /Kids ["+pageIds.map(id=>id+" 0 R").join(" ")+"] /Count "+pageIds.length+" >>");
+ const catalogId=add("<< /Type /Catalog /Pages "+pagesId+" 0 R >>");
+ for(let i=0;i<objects.length;i++)objects[i]=objects[i].replace("PAGES_REF",pagesId+" 0 R");
+ const chunks=[enc.encode("%PDF-1.4\n")],offsets=[0];let total=chunks[0].length;
+ for(let i=0;i<objects.length;i++){
+  const head=enc.encode((i+1)+" 0 obj\n"),body=enc.encode(objects[i]),tail=enc.encode("\nendobj\n");
+  offsets.push(total);chunks.push(head,body,tail);total+=head.length+body.length+tail.length;
+ }
+ const xref=total,xrefLines=["xref","0 "+(objects.length+1),"0000000000 65535 f "];
+ for(let i=1;i<offsets.length;i++)xrefLines.push(String(offsets[i]).padStart(10,"0")+" 00000 n ");
+ chunks.push(enc.encode(xrefLines.join("\n")+"\ntrailer\n<< /Size "+(objects.length+1)+" /Root "+catalogId+" 0 R >>\nstartxref\n"+xref+"\n%%EOF"));
+ const blob=new Blob(chunks,{type:"application/pdf"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ const name=service.name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"evolve-ai-task";
+ a.href=url;a.download=name+"-deliverable.pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),1200);
+}
 document.getElementById("downloadResult").addEventListener("click",()=>{if(latestResult)downloadTaskFile(latestResult,"text/plain;charset=utf-8","txt");});
 document.getElementById("downloadMarkdownResult").addEventListener("click",()=>{if(latestResult)downloadTaskFile("# "+service.name+"\\n\\n"+latestMeta+"\\n\\n"+latestResult,"text/markdown;charset=utf-8","md");});
+document.getElementById("downloadPdfResult").addEventListener("click",downloadTaskPdf);
 document.getElementById("downloadHtmlResult").addEventListener("click",()=>{
  if(!latestResult)return;
  const html="<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>"+escapeTaskHtml(service.name)+" deliverable</title><style>body{font:16px/1.65 Arial,sans-serif;color:#173847;max-width:900px;margin:48px auto;padding:0 24px}h1{color:#0b4050}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}.meta{color:#647783;font-size:13px;border-bottom:1px solid #dce6e9;padding-bottom:16px}@media print{body{margin:15mm auto}}</style></head><body><h1>"+escapeTaskHtml(service.name)+"</h1><p class='meta'>"+escapeTaskHtml(latestMeta)+"</p><pre>"+escapeTaskHtml(latestResult)+"</pre></body></html>";
