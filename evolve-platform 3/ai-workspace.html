@@ -320,6 +320,17 @@ function managementReportLines(){
    return c.name+" (categorical/text): "+c.distinct+" distinct values; "+c.missing+" missing ("+missingRate+"%). "+(c.privacySuppressed?"Most frequent values suppressed. Reason: "+(c.privacyReason||"possible personal or identifying information"):("Most frequent recorded values: "+(c.topValues||[]).map(v=>v.value+" ("+v.count+" records)").join(", ")+"."));
   })
  ]);
+ const dq=a.dataQuality;
+ if(dq)add("2A. Data quality assessment",[
+  "Data Quality Score: "+dq.score+"/100. This is a weighted screening indicator, not a certification or guarantee of dataset accuracy.",
+  "Records assessed: "+dq.recordsAssessed+"; cells assessed: "+dq.cellsAssessed+"; missing cells: "+dq.missingCells+" ("+dq.missingRatePercent+"%); exact duplicate rows: "+dq.duplicateRows+" ("+dq.duplicateRatePercent+"%).",
+  "Repeated header rows: "+dq.repeatedHeaderRows+"; inconsistent row widths: "+dq.inconsistentRowWidthCount+".",
+  ...(dq.invalidNumericValues||[]).map(item=>"Invalid numeric values in "+item.column+": "+item.invalidCount+"."),
+  ...(dq.repeatedIdentifiers||[]).map(item=>"Repeated "+item.column+" groups: "+item.repeatedValueGroups+" groups affecting "+item.affectedRows+" rows. Repeated identifiers may be valid multi-line transactions and require review, not automatic deletion."),
+  ...(dq.formulaChecks||[]).map(item=>item.check+": "+item.mismatchRows+" mismatches across "+item.checkedRows+" checked rows; status "+item.status+"."),
+  ...(dq.flags||[]).map(item=>"Validation flag: "+item.type.replaceAll("_"," ")+" ("+item.count+")."),
+  "The quality checks identify structural and arithmetic patterns for human review. They do not automatically change or delete uploaded data."
+ ]);
  if(a.chartData)add("3. Product or category performance",[
   "Category field: "+a.chartData.category+". Totals below are calculated only from records included in the uploaded file.",
   "Measures: "+a.chartData.series.join(", "),
@@ -804,16 +815,31 @@ if(key==="data-analytics-platforms"){
 }
 document.getElementById("analyseDataset").addEventListener("click",async()=>{
  const input=document.getElementById("datasetFile"),status=document.getElementById("datasetMessage"),results=document.getElementById("datasetResults"),button=document.getElementById("analyseDataset");
- if(!signedIn){document.getElementById("datasetAccountGate").hidden=false;document.getElementById("datasetAccountMessage").textContent="Enter your Client Account password, or choose Create an account.";document.getElementById("datasetGatePassword").focus();return;}
+ try{
+  const sessionResponse=await fetch("/api/client/session",{cache:"no-store",credentials:"same-origin"});
+  const sessionData=await sessionResponse.json();
+  signedIn=!!(sessionResponse.ok&&sessionData?.authenticated&&sessionData?.client);
+ }catch{signedIn=false;}
+ if(!signedIn){document.getElementById("datasetAccountGate").hidden=false;document.getElementById("datasetAccountMessage").textContent="Email address: "+(datasetGateEmail()||"not entered")+". Enter your Client Account password, or choose Create an account if you are new to Evolve.";document.getElementById("datasetGatePassword").focus();return;}
  if(!document.getElementById("privacyConsent").checked||!document.getElementById("aiConsent").checked){status.textContent="Please confirm the Privacy Notice and AI Workspace Use Policy first.";return;}
  if(!input.files||!input.files[0]){status.textContent="Choose a CSV or .xlsx Excel file first.";return;}
  button.disabled=true;button.textContent="Analysing…";status.textContent="Checking the selected dataset and calculating descriptive statistics…";results.hidden=true;
  try{
   const body=new FormData();body.append("file",await prepareDatasetUpload(input.files[0]));body.append("sourceFileName",input.files[0].name);body.append("sourceSheetName",input.files[0].name.toLowerCase().endsWith(".xlsx")?document.getElementById("datasetSheet").value:"");
   const response=await fetch("/api/client/dataset-analysis",{method:"POST",credentials:"same-origin",body});
-  const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||"Dataset analysis failed.");
+  const data=await response.json();if(response.status===401){signedIn=false;document.getElementById("datasetAccountGate").hidden=false;document.getElementById("datasetAccountMessage").textContent="Your Client Account session needs verification. Enter your password, or create an account. Your selected dataset is still available.";document.getElementById("datasetGatePassword").focus();status.textContent="Please verify your Client Account to continue.";return;}if(!response.ok||!data.ok)throw new Error(data.message||"Dataset analysis failed.");
   const a=data.analysis;results.replaceChildren();
   const summary=document.createElement("p");summary.textContent=a.rows.toLocaleString()+" data rows · "+a.columnSummaries.length+" columns · "+a.duplicateRows+" duplicate rows detected";results.append(summary);
+  if(a.dataQuality){
+   const quality=document.createElement("section");quality.style.cssText="margin:16px 0;padding:18px;border:1px solid #b9dedd;border-radius:14px;background:#f4fbfa";
+   const qualityTitle=document.createElement("h3");qualityTitle.textContent="Data Quality Assessment";qualityTitle.style.cssText="margin:0 0 8px;color:#0a3948";
+   const qualityScore=document.createElement("p");qualityScore.style.cssText="font-size:1.15rem;font-weight:800;margin:6px 0";qualityScore.textContent="Data Quality Score: "+a.dataQuality.score+"/100";
+   const qualityDetail=document.createElement("p");qualityDetail.className="smallprint";qualityDetail.textContent=a.dataQuality.scoreScale+". "+a.dataQuality.missingCells+" missing cells ("+a.dataQuality.missingRatePercent+"%) · "+a.dataQuality.duplicateRows+" duplicate rows ("+a.dataQuality.duplicateRatePercent+"%) · "+a.dataQuality.repeatedHeaderRows+" repeated header rows · "+a.dataQuality.inconsistentRowWidthCount+" inconsistent row widths.";
+   quality.append(qualityTitle,qualityScore,qualityDetail);
+   for(const flag of (a.dataQuality.flags||[])){const item=document.createElement("p");item.className="smallprint";item.textContent="Review: "+flag.type.replaceAll("_"," ")+" · "+flag.count+(flag.check?" · "+flag.check:"");quality.append(item);}
+   for(const check of (a.dataQuality.formulaChecks||[])){const item=document.createElement("p");item.className="smallprint";item.textContent=check.check+": "+check.mismatchRows+" mismatches across "+check.checkedRows+" checked rows ("+check.status+").";quality.append(item);}
+   results.append(quality);
+  }
   const table=document.createElement("table");table.style.cssText="width:100%;border-collapse:collapse;font-size:.82rem";
   const head=document.createElement("tr");
   ["Column","Type","Missing","Distinct","Summary"].forEach(t=>{const th=document.createElement("th");th.textContent=t;th.style.cssText="text-align:left;padding:8px;border-bottom:1px solid #d5e5e5";head.append(th)});
