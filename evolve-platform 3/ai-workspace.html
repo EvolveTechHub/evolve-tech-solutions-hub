@@ -323,6 +323,7 @@ function managementReportLines(){
  const dq=a.dataQuality;
  if(dq)add("2A. Data quality assessment",[
   "Data Quality Score: "+dq.score+"/100. This is a weighted screening indicator, not a certification or guarantee of dataset accuracy.",
+  ...(dq.scoreBreakdown?[ "Score calculation: starting score "+dq.scoreBreakdown.startingScore+"/100; deductions — "+Object.entries(dq.scoreBreakdown.deductions||{}).map(([name,value])=>name.replaceAll(/[A-Z]/g,m=>" "+m.toLowerCase())+": "+value+" points").join("; ")+". Total deducted: "+dq.scoreBreakdown.totalDeduction+" points." ]:[]),
   "Records assessed: "+dq.recordsAssessed+"; cells assessed: "+dq.cellsAssessed+"; missing cells: "+dq.missingCells+" ("+dq.missingRatePercent+"%); exact duplicate rows: "+dq.duplicateRows+" ("+dq.duplicateRatePercent+"%).",
   "Repeated header rows: "+dq.repeatedHeaderRows+"; inconsistent row widths: "+dq.inconsistentRowWidthCount+".",
   ...(dq.invalidNumericValues||[]).map(item=>"Invalid numeric values in "+item.column+": "+item.invalidCount+"."),
@@ -836,6 +837,7 @@ document.getElementById("analyseDataset").addEventListener("click",async()=>{
    const qualityScore=document.createElement("p");qualityScore.style.cssText="font-size:1.15rem;font-weight:800;margin:6px 0";qualityScore.textContent="Data Quality Score: "+a.dataQuality.score+"/100";
    const qualityDetail=document.createElement("p");qualityDetail.className="smallprint";qualityDetail.textContent=a.dataQuality.scoreScale+". "+a.dataQuality.missingCells+" missing cells ("+a.dataQuality.missingRatePercent+"%) · "+a.dataQuality.duplicateRows+" duplicate rows ("+a.dataQuality.duplicateRatePercent+"%) · "+a.dataQuality.repeatedHeaderRows+" repeated header rows · "+a.dataQuality.inconsistentRowWidthCount+" inconsistent row widths.";
    quality.append(qualityTitle,qualityScore,qualityDetail);
+   if(a.dataQuality.scoreBreakdown){const breakdown=document.createElement("p");breakdown.className="smallprint";breakdown.textContent="Score deductions: "+Object.entries(a.dataQuality.scoreBreakdown.deductions||{}).filter(([,value])=>value>0).map(([name,value])=>name.replaceAll(/[A-Z]/g,m=>" "+m.toLowerCase())+" −"+value).join(" · ")+" points. Total deducted: "+a.dataQuality.scoreBreakdown.totalDeduction+" points. Repeated identifiers are review signals and are not penalised.";quality.append(breakdown);}
    for(const flag of (a.dataQuality.flags||[])){const item=document.createElement("p");item.className="smallprint";item.textContent="Review: "+flag.type.replaceAll("_"," ")+" · "+flag.count+(flag.check?" · "+flag.check:"");quality.append(item);}
    for(const check of (a.dataQuality.formulaChecks||[])){const item=document.createElement("p");item.className="smallprint";item.textContent=check.check+": "+check.mismatchRows+" mismatches across "+check.checkedRows+" checked rows ("+check.status+").";quality.append(item);}
    results.append(quality);
