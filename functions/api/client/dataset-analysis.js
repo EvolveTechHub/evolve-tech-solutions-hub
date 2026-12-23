@@ -151,13 +151,37 @@ function buildDataQuality(headers, data, columns, duplicateRows, repeatedHeaderR
     });
   }
   const duplicateRate = data.length ? duplicateRows / data.length : 0;
-  const missingRate = missingCells / totalCells;
-  const invalidRate = invalidNumeric.reduce((sum, item) => sum + item.invalidCount, 0) / totalCells;
+  const missingRate = totalCells ? missingCells / totalCells : 0;
+  const invalidCount = invalidNumeric.reduce((sum, item) => sum + item.invalidCount, 0);
+  const invalidRate = totalCells ? invalidCount / totalCells : 0;
   const structuralRate = data.length ? rowWidthIssues / data.length : 0;
-  const score = Math.max(0, Math.round(100 - missingRate * 40 - duplicateRate * 30 - invalidRate * 20 - structuralRate * 10));
+  const repeatedHeaderRate = data.length ? repeatedHeaderRows / data.length : 0;
+  const formulaChecked = formulaChecks.reduce((sum, item) => sum + item.checkedRows, 0);
+  const formulaMismatches = formulaChecks.reduce((sum, item) => sum + item.mismatchRows, 0);
+  const formulaMismatchRate = formulaChecked ? formulaMismatches / formulaChecked : 0;
+
+  // Penalties are expressed in score points per percentage point of affected data.
+  // Repeated identifier groups are deliberately excluded: they can be valid line items.
+  const scoreDeductions = {
+    missingValues: Number((missingRate * 100).toFixed(2)),
+    exactDuplicateRows: Number((duplicateRate * 150).toFixed(2)),
+    invalidNumericValues: Number((invalidRate * 150).toFixed(2)),
+    inconsistentRowWidths: Number((structuralRate * 200).toFixed(2)),
+    repeatedHeaderRows: Number((repeatedHeaderRate * 200).toFixed(2)),
+    formulaMismatches: Number((formulaMismatchRate * 300).toFixed(2))
+  };
+  const totalDeduction = Object.values(scoreDeductions).reduce((sum, value) => sum + value, 0);
+  const score = Math.max(0, Math.min(100, Number((100 - totalDeduction).toFixed(2))));
   return {
     score,
-    scoreScale: "0–100; weighted screening indicator, not a certification of dataset accuracy",
+    scoreBreakdown: {
+      startingScore: 100,
+      deductions: scoreDeductions,
+      totalDeduction: Number(totalDeduction.toFixed(2)),
+      repeatedIdentifiersPenalised: false,
+      explanation: "The score deducts points for missing values, exact duplicate rows, invalid numeric values, inconsistent row widths, repeated header rows and checked formula mismatches. Repeated identifiers are review signals only because they may represent legitimate multi-line transactions."
+    },
+    scoreScale: "0–100; screening indicator, not a certification of dataset accuracy",
     recordsAssessed: data.length,
     cellsAssessed: data.length * headers.length,
     missingCells,
